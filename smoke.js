@@ -326,6 +326,9 @@ const SOURCE_SUB = "LinkedIn";
       new Map([...sdr, ["Sales Development Representative ", "twin"]])), null,
       "two plain SDR folders: still no guess");
   }
+  assert.strictEqual(resolveFolder("Founding Systems Engineer - AI & Automation",
+    new Map([["Founding Systems Engineer", "fse"]])), "fse",
+    "the AI & Automation post is the same opening");
   assert.strictEqual(resolveFolder("Diseñador Gráfico", new Map([["Disenador Grafico", "a"]])), "a",
     "accents don't count");
   assert.strictEqual(resolveFolder("CEO Assistant", new Map([["SEO Assistant", "a"]])), null,

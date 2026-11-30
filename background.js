@@ -40,7 +40,9 @@ const ALIASES = {
   "Customer Success Specialist": "Customer Success Manager",
   // Tanya's LinkedIn post (Nov 2026). Only safe while one folder has the plain
   // SDR name: closed roles' folders get "(client, closed)" added to theirs.
-  "Sales Development Representative – B2B Sales": "Sales Development Representative"
+  "Sales Development Representative – B2B Sales": "Sales Development Representative",
+  // Tanya's third post for the same opening (2026-11-30).
+  "Founding Systems Engineer - AI & Automation": "Founding Systems Engineer"
 };
 
 // Files go into <role>/LinkedIn/, not <role>/ — each role folder keeps one
