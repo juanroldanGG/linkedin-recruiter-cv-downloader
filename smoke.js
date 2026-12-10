@@ -331,6 +331,16 @@ const SOURCE_SUB = "LinkedIn";
     "the AI & Automation post is the same opening");
   assert.strictEqual(resolveFolder("Diseñador Gráfico", new Map([["Disenador Grafico", "a"]])), "a",
     "accents don't count");
+  {
+    const links = { "Sales Operations Specialist": "Sales Operation Specialist 1" };
+    const f = new Map([["Sales Operation Specialist 1", "pds"], ["Sales Operations Specialist (Hawk Ridge Systems, closed)", "hrs"]]);
+    assert.strictEqual(resolveFolder("Sales Operations Specialists", f, links), "pds",
+      "a post name linked in GroundControl goes to its linked folder");
+    assert.strictEqual(resolveFolder("Sales Operations Specialist", f, {}), null,
+      "without the link: no guess");
+    assert.strictEqual(resolveFolder("Sales Operations Specialist", f, { "Sales Operations Specialist": "Gone Folder" }), null,
+      "a link to a folder that no longer exists: no guess");
+  }
   assert.strictEqual(resolveFolder("CEO Assistant", new Map([["SEO Assistant", "a"]])), null,
     "no typo allowance in short words: CEO and SEO are different jobs");
   console.log(`ok    job titles find their own folder and never someone else's (${cases.length} cases)`);

@@ -58,6 +58,11 @@ const SOURCE_SUBFOLDER = "LinkedIn";
 // fighting over it.
 const LEDGER_FILE = "_cv-downloader-ledger.json";
 
+// Post name -> Drive folder name, written by GroundControl whenever a recruiter
+// links a post to a role. Read-only here; a missing file just means no links.
+const POST_NAMES_FILE = "_job-post-names.json";
+let postLinks = {};
+
 // 5.0's own bookkeeping (per-job counts, no-resume strikes) lives in a separate
 // file. 4.0 rewrites the ledger from scratch on every save and would silently
 // erase any extra fields we added to it; a second file it never touches cannot
@@ -186,6 +191,8 @@ async function run(tab, fullRescan) {
       return;
     }
     console.log("Drive folders:", Array.from(folders.keys()));
+    const links = await readJsonFile(POST_NAMES_FILE);
+    postLinks = links && typeof links === "object" && !Array.isArray(links) ? links : {};
 
     // Shared record first; the local copy is a fallback for when Drive is
     // unreachable, and seeds the ledger with this machine's history on the
@@ -1064,7 +1071,7 @@ async function uploadToDrive(pdfUrl, filename, folderId, profileUrl, loc) {
 // When two folders fit equally, it's none — the job is skipped and says so.
 // Every rule here was attacked with titles built to land in the wrong folder;
 // the ones that did are in smoke.js and must stay "none".
-function resolveFolder(jobTitle, folders) {
+function resolveFolder(jobTitle, folders, links = postLinks) {
   // Whole words only, so DevOps and Sales stay themselves.
   const SHORT = {
     sr: "senior", jr: "junior", mgr: "manager", admin: "administrator", rep: "representative",
@@ -1095,6 +1102,15 @@ function resolveFolder(jobTitle, folders) {
 
   const direct = byKey.get(key(jobTitle));
   if (direct !== undefined) return direct;
+
+  // A post name a recruiter linked to a role in GroundControl (Recruiting →
+  // "Add post name"), read from _job-post-names.json at the start of each run.
+  for (const [post, folderName] of Object.entries(links || {})) {
+    if (key(post) === key(jobTitle)) {
+      const id = byKey.get(key(folderName));
+      if (id) return id;
+    }
+  }
 
   for (const [job, folderName] of Object.entries(ALIASES)) {
     if (key(job) === key(jobTitle)) {
