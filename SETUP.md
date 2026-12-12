@@ -238,8 +238,13 @@ Verified against the live folder:
 
 Files land in `<role>/LinkedIn/`, created if missing. For a new job whose folder
 name differs, add a line to `ALIASES` at the top of `background.js`. If nothing
-matches, those CVs go to `Downloads/<job title>/` rather than being lost, and the
-summary names the job.
+matches, those CVs go to `_Waiting for a role/<job title>/` in the CV folder and the
+finish popup says so. GroundControl → Recruiting then asks which role the job is for
+and moves them into it (its side: `src/lib/waiting-cvs.ts`, same folder name in both).
+They count as done in the ledger, so nobody downloads them twice. Only if that folder
+can't be made, or the job's title can't be read, do they go to `Downloads/<job title>/`,
+and then they are not marked done: the first run that finds a folder uploads them.
+Never delete the waiting folders by hand while a run is going.
 
 ## What happens after upload (GroundControl)
 

@@ -177,8 +177,18 @@ global.fetch = async (url, opts = {}) => {
     return { ok: true, status: 200, json: async () => JSON.parse(raw || "{}"), text: async () => raw };
   }
 
+  // Creating a folder. Refused unless a test says otherwise.
+  if (opts.method === "POST" && state.canMakeFolders) {
+    const { name, parents } = JSON.parse(opts.body);
+    state.madeFolders.push({ id: `made-${state.madeFolders.length}`, name, parent: parents[0] });
+    return ok({ id: state.madeFolders[state.madeFolders.length - 1].id });
+  }
+
   if (url.includes("/drive/v3/files?q=")) {
     const q = decodeURIComponent(url);
+    const made = (state.madeFolders || []).find(f =>
+      q.includes(`'${f.parent}' in parents and name='${f.name.replace(/'/g, "\\'")}' and`));
+    if (made) return ok({ files: [{ id: made.id }] });
     // What GroundControl's email reader already filed into a LinkedIn folder.
     if (q.includes("appProperties has")) {
       state.emailQueries = (state.emailQueries || 0) + 1;
@@ -949,6 +959,42 @@ const withMiss = () => ({
   assert.strictEqual(state.pdfUploads, uploadsBeforeFolder + 1, "so it reaches Drive");
   assert.ok(readLedger().keys.includes(KEY("laptop")), "and only then is it marked done");
   console.log("ok    no folder: saved to this computer, warned first, sent to Drive once the folder exists");
+
+  // ---- a job no role matches: its CVs wait in Drive ------------------------
+  // Juan, 2026-12-11: 33 CVs of a post named differently from its role ended up on
+  // one laptop. Now they wait in Drive and GroundControl asks which role it is.
+  QUIET.title = "Bob's Data & AI Engineer";
+  BUSY.applicants += 1; QUIET.applicants += 1;
+  state.canMakeFolders = true; state.madeFolders = [];
+  const waitPage = () => ({
+    urls: [{ name: "Waiting Person", url: "https://media.example/waiting.pdf", key: KEY("waiting") }],
+    skipped: 0, failedItems: [], noCvItems: [], stoppedEarly: false, expected: 1, read: 1,
+    reason: "", slots: 1, shown: 1 });
+  const downloadsBeforeWait = state.downloads.length;
+  state.scrapeQueue = [waitPage(), cleanPage()];
+  state.navigated = []; state.alerts = []; state.logs = [];
+  await run();
+  assert.deepStrictEqual(state.madeFolders.map(f => f.name), ["_Waiting for a role", "Bob's Data & AI Engineer"],
+    "one waiting folder, with one subfolder named after the job");
+  assert.strictEqual(state.madeFolders[1].parent, state.madeFolders[0].id, "one inside the other");
+  assert.ok(state.pdfMeta[state.pdfMeta.length - 1].includes(`"parents":["${state.madeFolders[1].id}"]`), "the CV goes into it");
+  assert.strictEqual(state.downloads.length, downloadsBeforeWait, "and nothing lands on this computer");
+  assert.ok(readLedger().keys.includes(KEY("waiting")), "it counts as done, so no later run fetches it again");
+  const waitFinish = state.alerts.find(a => a.includes("Done —")) || "";
+  assert.ok(waitFinish.startsWith("👉 ") && waitFinish.includes("waiting for a role: Bob's Data & AI Engineer.") &&
+    waitFinish.includes("Open GroundControl → Recruiting and pick the role.") && !waitFinish.includes("DOWNLOADS"),
+    "the popup says what to do next:\n" + waitFinish);
+
+  // A second run finds the same folders, apostrophe and all, instead of making more.
+  BUSY.applicants += 1; QUIET.applicants += 1;
+  state.scrapeQueue = [cleanPage(), cleanPage()];
+  state.navigated = []; state.alerts = []; state.logs = [];
+  await run();
+  assert.strictEqual(state.madeFolders.length, 2, "no second waiting folder");
+  assert.ok(!(state.alerts.find(a => a.includes("Done —")) || "").includes("waiting for a role"), "nothing new waiting, nothing said");
+  state.canMakeFolders = false; state.madeFolders = [];
+  QUIET.title = realTitle;
+  console.log("ok    a job no role matches: its CVs wait in Drive and the popup says where to pick the role");
 
   // ---- CVs LinkedIn already emailed are not fetched again ------------------
   // Since 2026-09-28 GroundControl files the CV from each LinkedIn application

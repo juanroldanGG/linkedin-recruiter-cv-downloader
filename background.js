@@ -49,6 +49,12 @@ const ALIASES = {
 // subfolder per source (LinkedIn, Indeed, Others). Created if missing.
 const SOURCE_SUBFOLDER = "LinkedIn";
 
+// In the CV folder: where a job's CVs go when its title matches no role, one
+// subfolder per job title. GroundControl asks which role the job is for
+// (Recruiting page) and moves them there. It spells this name the same way, in
+// src/lib/waiting-cvs.ts: change both together.
+const WAITING_FOLDER = "_Waiting for a role";
+
 // The record of who has already been downloaded lives in Drive, not on this
 // machine, so every colleague running the extension shares one list and nobody
 // re-downloads what someone else already got. Created on first run.
@@ -264,6 +270,8 @@ async function run(tab, fullRescan) {
     const detail = [];
     const savedPerJob = [];
     const unmatched = [];
+    const waitingFor = [];      // jobs whose CVs wait in Drive for someone to pick the role
+    let toWaiting = 0;
     let toDrive = 0;
     let alreadyHad = 0;
     let toDownloads = 0;
@@ -282,12 +290,15 @@ async function run(tab, fullRescan) {
       const label = job.title || "Unknown job";   // what finds the Drive folder
       const shown = nameOf(job);                 // what the popup and log call it
       const roleId = resolveFolder(label, folders);
-      const folderId = roleId ? await getOrCreateChild(roleId, SOURCE_SUBFOLDER) : null;
-      // No folder it can be sure of: the job is still read, its CVs go to this
-      // computer's Downloads, and the popup opens with a warning in capitals.
-      // They used to be marked done as well — out of GroundControl's sight and
-      // never sent on by a later run. Now the run after the folder exists
-      // uploads them.
+      // No role it can be sure of: the CVs wait in Drive, where GroundControl sees
+      // them and asks which role the job is for. They count as done.
+      const folderId = roleId ? await getOrCreateChild(roleId, SOURCE_SUBFOLDER)
+        : job.title ? await waitingFolder(job.title) : null;
+      const isWaiting = !roleId && !!folderId;
+      // Not even that (Drive refused, or the job has no title we can read): the job
+      // is still read, its CVs go to this computer's Downloads, and the popup opens
+      // with a warning in capitals. They are not marked done, so the first run that
+      // finds a folder uploads them.
       if (!folderId) unmatched.push(label);
       const fromEmails = folderId ? await namesFromEmails(folderId) : new Set();
       let viaEmailsHere = 0;
@@ -555,9 +566,11 @@ async function run(tab, fullRescan) {
       runLog.push(`result: read ${res.read} of ${res.expected ?? "?"}, uploaded ${uploaded}, ` +
         `skipped ${res.skipped}, from emails ${viaEmailsHere}, no resume ${emptyHanded.length}` +
         (folderId ? "" : ` — NO DRIVE FOLDER: ${saved} saved to this computer's Downloads`) +
+        (isWaiting ? ` — NO ROLE MATCHES: in Drive under "${WAITING_FOLDER}"` : "") +
         (res.incomplete ? ` — INCOMPLETE (${res.reason})` : ""));
       console.log(`[${shown}] uploaded ${uploaded}, local ${saved}, skipped ${res.skipped}, no resume ${emptyHanded.length}`);
       toDrive += uploaded;
+      if (isWaiting && uploaded) { toWaiting += uploaded; waitingFor.push(label); }
       alreadyHad += res.skipped || 0;
       toDownloads += saved;
       viaEmails += viaEmailsHere;
@@ -593,7 +606,12 @@ async function run(tab, fullRescan) {
     const noFolderWarning = unmatched.length
       ? `⚠️ NO DRIVE FOLDER FOR ${capped([...new Set(unmatched)], 3).join(", ").toUpperCase()} — CVS SAVED TO DOWNLOADS\n\n`
       : "";
-    const finish = noFolderWarning +
+    const waitingNote = toWaiting
+      ? `👉 ${cvsPhrase(toWaiting)} ${toWaiting === 1 ? "is" : "are"} waiting for a role: ` +
+        `${capped([...new Set(waitingFor)], 3).join(", ")}.\n` +
+        `Open GroundControl → Recruiting and pick the role.\n\n`
+      : "";
+    const finish = noFolderWarning + waitingNote +
       `Done — ${cvsPhrase(toDrive)} saved to Drive in ${finishedIn(startedAt)}.` +
       (toDownloads ? `\n${toDownloads} went to the Downloads folder instead.` : "") +
       (viaEmails ? `\n${viaEmails} more were already in Drive from LinkedIn's application emails.` : "") +
@@ -974,10 +992,17 @@ async function writeNoResumeList(state) {
   return upsertFile(NO_RESUME_FILE, "text/csv", csv);
 }
 
+// The waiting subfolder for a job no role matches. null when Drive refuses.
+async function waitingFolder(jobTitle) {
+  const root = await getOrCreateChild(CV_FOLDER_ID, WAITING_FOLDER);
+  return root ? getOrCreateChild(root, jobTitle.trim()) : null;
+}
+
 // Returns the id of the named child folder, creating it if it doesn't exist.
 async function getOrCreateChild(parentId, name) {
+  // Job titles can hold an apostrophe, which would end the quoted name early.
   const q = encodeURIComponent(
-    `'${parentId}' in parents and name='${name}' and ` +
+    `'${parentId}' in parents and name='${name.replace(/[\\']/g, "\\$&")}' and ` +
     `mimeType='application/vnd.google-apps.folder' and trashed=false`
   );
   const res = await driveFetch(
